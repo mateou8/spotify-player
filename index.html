@@ -27,7 +27,7 @@ svg{width:100%;height:100%;fill:currentColor}
 #ctrl{margin-top:3vmin;display:flex;align-items:center;gap:4vmin}
 #ctrl button{width:48px;height:48px;padding:12px;border-radius:50%;color:var(--fg)}
 #ctrl #play{width:60px;height:60px;padding:16px;background:var(--accent);color:#000}
-#upnext{display:block;width:100%;margin-top:3vmin;font-size:.95rem;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#upnext{display:block;width:calc(100% - 56px);margin-top:3vmin;font-size:.95rem;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #upnext::before{content:"Następny";margin-right:.7em;color:#6b6964}
 #stage.paused #art,#stage.paused #title{opacity:.5}
 
@@ -38,7 +38,7 @@ svg{width:100%;height:100%;fill:currentColor}
 
 #fs,#qbtn{position:fixed;top:max(8px,env(safe-area-inset-top));width:52px;height:52px;padding:13px;color:var(--dim);opacity:.6;z-index:1}
 #qbtn{right:8px;z-index:6}
-#fs{right:66px}
+#fs{top:auto;right:8px;bottom:max(8px,env(safe-area-inset-bottom))}
 #qbtn .i-x,#qbtn.on .i-list{display:none}
 #qbtn.on .i-x{display:block}
 #qbtn.on{opacity:1;color:var(--fg)}
@@ -65,11 +65,14 @@ code{display:block;margin-top:.5rem;padding:.6rem;background:#141414;color:var(-
 input{width:100%;margin-top:.5rem;padding:.7rem;background:#141414;border:1px solid #333;color:var(--fg);font:inherit}
 #login{margin-top:1.5rem;padding:.8rem 1.4rem;background:var(--accent);color:#000;font-weight:700}
 
+#ctrl,#qbtn,#fs{transition:opacity .6s}
+body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs{opacity:0;pointer-events:none}
+#veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:20;transition:opacity .8s}
 @media (orientation:portrait){
   #stage{grid-template-columns:1fr;align-content:center;gap:5vmin}
   #art{width:100%;height:auto}
 }
-@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel{transition:none}}
+@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel,#ctrl,#qbtn,#fs,#veil{transition:none}}
 </style>
 </head>
 <body>
@@ -118,17 +121,21 @@ input{width:100%;margin-top:.5rem;padding:.7rem;background:#141414;border:1px so
   <div id="qlist"></div>
 </aside>
 <p id="toast" hidden></p>
+<div id="veil"></div>
 
 <script>
 (()=>{
 const API='https://api.spotify.com/v1',ACC='https://accounts.spotify.com';
 const SCOPE='user-read-playback-state user-modify-playback-state';
+// Ustawienia: po ilu ms bez dotyku chowają się przyciski i ekran jest przygaszany; godziny trybu nocnego i siła przyciemnienia (1 = bez zmian).
+const QUIET_AFTER=6000,DIM_AFTER=120000,DIM_LVL=.55,QUEUE_SHOW=20;
+const NIGHT_FROM=22,NIGHT_TO=7,NIGHT_LVL=.55;
 const REDIRECT=location.origin+location.pathname;
 const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>';
 const PAUSE='<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 const $=s=>document.querySelector(s);
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
-let st=null,t0=0,hold=0,lastKey='',view='',queue=[];
+let st=null,t0=0,hold=0,lastKey='',view='',queue=[],lastTouch=Date.now(),jumping=false,qsig='';
 
 const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const pos=()=>st?Math.min(st.dur,st.prog+(st.playing?Date.now()-t0:0)):0;
@@ -174,7 +181,7 @@ async function api(path,method='GET'){
 }
 
 async function poll(){
-  if(view==='setup'||document.hidden||Date.now()<hold)return;
+  if(view==='setup'||document.hidden||jumping||Date.now()<hold)return;
   try{
     const r=await api('/me/player');
     if(r.status===429){hold=Date.now()+30000;return}
@@ -191,21 +198,27 @@ async function poll(){
   }catch(e){}
 }
 
+function showNext(){
+  const n=$('#upnext');
+  n.hidden=!queue.length;
+  if(queue.length){const t=queue[0].name+' – '+who(queue[0]);if(n.textContent!==t)n.textContent=t}
+}
+
 async function loadQueue(){
+  if(jumping)return;
   try{
     const r=await api('/me/player/queue');
     if(!r.ok)throw 0;
     queue=(await r.json()).queue||[];
-  }catch(e){queue=[]}
-  const n=$('#upnext');
-  n.hidden=!queue.length;
-  if(queue.length)n.textContent=queue[0].name+' – '+who(queue[0]);
+  }catch(e){return}
+  showNext();
   if($('#qpanel').classList.contains('open'))drawQ();
 }
 
 function drawQ(){
-  const list=$('#qlist');list.replaceChildren();
-  const items=queue.slice(0,7);
+  const list=$('#qlist'),items=queue.slice(0,QUEUE_SHOW),sig=items.map(q=>q.id).join(',');
+  if(sig===qsig&&list.childElementCount)return;
+  qsig=sig;list.replaceChildren();
   items.forEach((q,i)=>{
     const b=document.createElement('button');b.className='row';
     const im=document.createElement('img');im.alt='';
@@ -224,19 +237,62 @@ const qui=on=>{const b=$('#qbtn');b.classList.toggle('on',on);b.setAttribute('ar
 function openQ(){if(view!=='stage')return;drawQ();$('#qpanel').classList.add('open');qui(true);loadQueue()}
 function closeQ(){$('#qpanel').classList.remove('open');qui(false)}
 
+const sleep=ms=>new Promise(f=>setTimeout(f,ms));
+async function setVol(v){try{const r=await api('/me/player/volume?volume_percent='+v,'PUT');return r.ok}catch(e){return false}}
+async function devVol(){
+  try{
+    const r=await api('/me/player');
+    if(r.status!==200)return null;
+    const d=(await r.json()).device;
+    return d&&d.supports_volume!==false&&typeof d.volume_percent==='number'?d.volume_percent:null;
+  }catch(e){return null}
+}
+// Gdyby strona zamknęła się w trakcie przeskakiwania, przy starcie oddajemy głośność.
+async function rescueVol(){
+  const rv=+ls.get('restoreVol');if(!rv)return;
+  try{
+    const r=await api('/me/player');
+    if(r.status!==200)return;
+    const d=(await r.json()).device;
+    if(d&&d.volume_percent===0)await setVol(rv);
+    ls.del('restoreVol');
+  }catch(e){}
+}
+
 // Spotify nie pozwala wskoczyć w dowolne miejsce kolejki, więc przeskakujemy o tyle utworów, ile trzeba.
 async function jump(n){
   closeQ();
+  jumping=true;
+  const q=queue[n];
+  if(q){ // od razu pokazujemy wybrany utwór, żeby ekran nie migał utworami pomiędzy
+    const im=(q.album||q).images||[];
+    st={id:q.id,title:q.name,artist:who(q),img:im[0]?im[0].url:'',dur:q.duration_ms,prog:0,playing:true};
+    t0=Date.now();queue=queue.slice(n+1);render();
+  }
+  let vol=null,muted=false;
   try{
+    if(n>0){ // wyciszamy na czas przeskakiwania, żeby nie było słychać urywków pomijanych utworów
+      vol=await devVol();
+      if(vol>0){ls.set('restoreVol',String(vol));muted=await setVol(0);if(!muted)ls.del('restoreVol')}
+    }
     for(let k=0;k<=n;k++){
       const r=await api('/me/player/next','POST');
+      if(r.status===429){hold=Date.now()+30000;return toast('Spotify chwilowo ogranicza zapytania. Spróbuj za chwilę.')}
       if(r.status===404)return toast('Brak aktywnego urządzenia.');
       if(r.status===403)return toast('Spotify odmówił. Sterowanie wymaga Premium.');
       if(!r.ok)return toast('Nie udało się przeskoczyć (błąd '+r.status+').');
-      await new Promise(f=>setTimeout(f,250));
+      if(k<n)await sleep(200);
     }
   }catch(e){toast('Brak połączenia ze Spotify.')}
-  setTimeout(poll,500);
+  finally{
+    if(muted){
+      await sleep(200);
+      let ok=false;
+      for(let t=0;t<3&&!ok;t++){ok=await setVol(vol);if(!ok)await sleep(400)}
+      if(ok)ls.del('restoreVol');else toast('Nie udało się przywrócić głośności. Ustaw ją ręcznie.');
+    }
+    jumping=false;setTimeout(poll,800);setTimeout(loadQueue,1000);
+  }
 }
 
 function tint(url){
@@ -265,10 +321,14 @@ function render(){
     lastKey=st.id;
     $('#title').textContent=st.title;
     $('#artist').textContent=st.artist;
-    $('#art').src=st.img;
+    const id=st.id,img=st.img;
+    if(img){const pre=new Image();pre.onload=()=>{if(lastKey===id)$('#art').src=img};pre.src=img}
+    else $('#art').removeAttribute('src');
     $('#dur').textContent=fmt(st.dur);
     document.title=st.title+' – '+st.artist;
-    tint(st.img);
+    tint(img);
+    if(queue.length&&queue[0].id===id)queue.shift();
+    showNext();
     loadQueue();
   }
   $('#stage').classList.toggle('paused',!st.playing);
@@ -276,7 +336,20 @@ function render(){
   tick();
 }
 
+function ui(){
+  const idle=Date.now()-lastTouch,open=$('#qpanel').classList.contains('open');
+  document.body.classList.toggle('quiet',idle>QUIET_AFTER&&!open&&view==='stage');
+  const h=new Date().getHours();
+  const night=NIGHT_FROM>NIGHT_TO?(h>=NIGHT_FROM||h<NIGHT_TO):(h>=NIGHT_FROM&&h<NIGHT_TO);
+  const lvl=(night?NIGHT_LVL:1)*(idle>DIM_AFTER?DIM_LVL:1);
+  $('#veil').style.opacity=String(1-lvl);
+}
+const wake=()=>{lastTouch=Date.now();ui()};
+document.addEventListener('pointerdown',wake,true);
+document.addEventListener('keydown',wake,true);
+
 function tick(){
+  ui();
   if(view==='idle'){
     const d=new Date();
     $('#clock').textContent=d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
@@ -342,7 +415,7 @@ async function boot(){
   if(!ls.get('refresh'))return setup();
   const have=(ls.get('scopes')||'').split(' ');
   if(!SCOPE.split(' ').every(x=>have.includes(x)))return setup('Trzeba zalogować się jeszcze raz. Client ID jest już wpisany, wystarczy kliknąć przycisk.');
-  show('idle');tick();lock();poll();
+  show('idle');tick();lock();rescueVol();poll();
   setInterval(poll,4000);setInterval(tick,500);
 }
 boot();
