@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Teraz gra</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap">
+<style>
+:root{--fg:#f1eee8;--dim:#8d8a84;--accent:#d8d2c4;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;background:#000;color:var(--fg);font-family:'Archivo',system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+svg{width:100%;height:100%;fill:currentColor}
+
+#stage,#idle{position:absolute;inset:0;transition:transform 6s linear}
+#stage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6vmin;align-items:center;padding:max(5vmin,env(safe-area-inset-top)) 6vmin}
+#art{height:min(84vh,46vw);aspect-ratio:1;object-fit:cover;background:#111;border-radius:2px;transition:opacity .4s}
+#info{min-width:0}
+#title{font-size:clamp(1.6rem,8vmin,3.6rem);font-weight:800;font-variation-settings:"wdth" 78;line-height:1.02;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;transition:opacity .4s}
+#artist{margin-top:1.2vmin;font-size:clamp(1rem,4vmin,1.6rem);font-weight:400;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar{margin-top:5vmin;height:4px;background:#232323;overflow:hidden}
+#fill{display:block;height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0)}
+#times{display:flex;justify-content:space-between;margin-top:1.2vmin;font-size:.8rem;color:var(--dim);font-variant-numeric:tabular-nums}
+#ctrl{margin-top:3vmin;display:flex;align-items:center;gap:4vmin}
+#ctrl button{width:48px;height:48px;padding:12px;border-radius:50%;color:var(--fg)}
+#ctrl #play{width:60px;height:60px;padding:16px;background:var(--accent);color:#000}
+#stage.paused #art,#stage.paused #title{opacity:.5}
+
+#idle{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6vmin}
+#clock{font-size:clamp(4rem,26vmin,12rem);font-weight:700;font-variation-settings:"wdth" 80;line-height:1;font-variant-numeric:tabular-nums}
+#date{margin-top:2vmin;font-size:clamp(1rem,4vmin,1.6rem);color:var(--dim)}
+#hint{margin-top:5vmin;font-size:.9rem;color:#5d5b57}
+
+#fs{position:fixed;top:max(8px,env(safe-area-inset-top));right:8px;width:40px;height:40px;padding:10px;color:var(--dim);opacity:.5}
+
+#setup{position:absolute;inset:0;overflow:auto;padding:max(6vmin,env(safe-area-inset-top)) 6vmin;max-width:36rem;margin:0 auto}
+#setup h1{font-size:1.8rem;font-weight:800;font-variation-settings:"wdth" 80}
+#setup p,#setup li{margin-top:1rem;line-height:1.5;color:#cfccc5}
+#setup ol{padding-left:1.2rem}
+#msg{color:#e9a98f}
+code{display:block;margin-top:.5rem;padding:.6rem;background:#141414;color:var(--fg);word-break:break-all;font-size:.85rem}
+input{width:100%;margin-top:.5rem;padding:.7rem;background:#141414;border:1px solid #333;color:var(--fg);font:inherit}
+#login{margin-top:1.5rem;padding:.8rem 1.4rem;background:var(--accent);color:#000;font-weight:700}
+
+@media (orientation:portrait){
+  #stage{grid-template-columns:1fr;align-content:center;gap:5vmin}
+  #art{width:100%;height:auto}
+}
+@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title{transition:none}}
+</style>
+</head>
+<body>
+
+<main id="stage" hidden>
+  <img id="art" alt="Okładka albumu">
+  <div id="info">
+    <h1 id="title"></h1>
+    <p id="artist"></p>
+    <div id="bar"><i id="fill"></i></div>
+    <div id="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+    <div id="ctrl">
+      <button id="prev" aria-label="Poprzedni utwór"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button id="play" aria-label="Odtwarzaj lub pauzuj"></button>
+      <button id="next" aria-label="Następny utwór"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7L4 19z"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<section id="idle" hidden>
+  <div id="clock"></div>
+  <p id="date"></p>
+  <p id="hint">Nic nie gra. Włącz muzykę na komputerze, a pojawi się tutaj.</p>
+</section>
+
+<section id="setup" hidden>
+  <h1>Podłącz Spotify</h1>
+  <p id="msg"></p>
+  <ol>
+    <li>W panelu developer.spotify.com/dashboard utwórz aplikację (wybierz Web API) i wpisz w niej dokładnie ten adres przekierowania:
+      <code id="ru"></code></li>
+    <li>Wklej Client ID tej aplikacji:
+      <input id="cid" autocomplete="off" spellcheck="false" aria-label="Client ID"></li>
+  </ol>
+  <button id="login">Zaloguj w Spotify</button>
+</section>
+
+<button id="fs" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+
+<script>
+(()=>{
+const API='https://api.spotify.com/v1',ACC='https://accounts.spotify.com';
+const SCOPE='user-read-playback-state user-modify-playback-state';
+const REDIRECT=location.origin+location.pathname;
+const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>';
+const PAUSE='<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+const $=s=>document.querySelector(s);
+const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+let st=null,t0=0,hold=0,lastKey='',view='';
+
+const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const pos=()=>st?Math.min(st.dur,st.prog+(st.playing?Date.now()-t0:0)):0;
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+
+function show(v){view=v;for(const id of['setup','stage','idle'])$('#'+id).hidden=id!==v}
+function setup(msg){show('setup');$('#msg').textContent=msg||'';$('#ru').textContent=REDIRECT;$('#cid').value=ls.get('cid')||''}
+
+async function login(){
+  const id=$('#cid').value.trim();if(!id)return;
+  ls.set('cid',id);
+  const verifier=b64(crypto.getRandomValues(new Uint8Array(64)));
+  ls.set('verifier',verifier);
+  const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+  location.href=ACC+'/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:REDIRECT,scope:SCOPE,code_challenge_method:'S256',code_challenge:challenge});
+}
+
+async function token(body){
+  const r=await fetch(ACC+'/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls.get('cid')||'',...body})});
+  const j=await r.json();
+  if(!r.ok)throw j;
+  ls.set('access',j.access_token);
+  ls.set('exp',String(Date.now()+j.expires_in*1000-60000));
+  if(j.refresh_token)ls.set('refresh',j.refresh_token);
+  return j;
+}
+
+async function access(){
+  if(Date.now()<+ls.get('exp'))return ls.get('access');
+  try{await token({grant_type:'refresh_token',refresh_token:ls.get('refresh')||''});return ls.get('access')}
+  catch(e){
+    if(e&&e.error==='invalid_grant'){['access','refresh','exp'].forEach(k=>ls.del(k));setup('Logowanie wygasło (Spotify wymaga ponownego logowania co 6 miesięcy). Zaloguj się jeszcze raz.')}
+    throw e;
+  }
+}
+
+async function api(path,method='GET'){
+  return fetch(API+path,{method,headers:{Authorization:'Bearer '+await access()}});
+}
+
+async function poll(){
+  if(view==='setup'||document.hidden||Date.now()<hold)return;
+  try{
+    const r=await api('/me/player');
+    if(r.status===429){hold=Date.now()+30000;return}
+    if(r.status===401){ls.del('exp');return}
+    if(r.status===204||r.status===202)st=null;
+    else if(r.status===200){
+      const j=await r.json(),it=j.item;
+      if(it){
+        const im=(it.album||it).images||[];
+        st={id:it.id,title:it.name,artist:it.artists?it.artists.map(a=>a.name).join(', '):(it.show?it.show.name:''),img:im[0]?im[0].url:'',dur:it.duration_ms,prog:j.progress_ms||0,playing:j.is_playing};
+      }else st=null;
+    }else return;
+    t0=Date.now();render();
+  }catch(e){}
+}
+
+function tint(url){
+  if(!url)return;
+  const im=new Image();im.crossOrigin='anonymous';
+  im.onload=()=>{try{
+    const c=document.createElement('canvas');c.width=c.height=12;
+    const x=c.getContext('2d');x.drawImage(im,0,0,12,12);
+    const d=x.getImageData(0,0,12,12).data;
+    let best=[216,210,196],bs=-1;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      const sc=(mx?(mx-mn)/mx:0)*(mx/255)+.05;
+      if(sc>bs){bs=sc;best=[r,g,b]}
+    }
+    const k=Math.max(1,170/Math.max(...best,1));
+    document.documentElement.style.setProperty('--accent','rgb('+best.map(v=>Math.min(255,Math.round(v*k))).join(',')+')');
+  }catch(e){}};
+  im.src=url;
+}
+
+function render(){
+  if(!st){show('idle');return tick()}
+  if(view!=='stage')show('stage');
+  if(st.id!==lastKey){
+    lastKey=st.id;
+    $('#title').textContent=st.title;
+    $('#artist').textContent=st.artist;
+    $('#art').src=st.img;
+    $('#dur').textContent=fmt(st.dur);
+    document.title=st.title+' – '+st.artist;
+    tint(st.img);
+  }
+  $('#stage').classList.toggle('paused',!st.playing);
+  $('#play').innerHTML=st.playing?PAUSE:PLAY;
+  tick();
+}
+
+function tick(){
+  if(view==='idle'){
+    const d=new Date();
+    $('#clock').textContent=d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+    $('#date').textContent=d.toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'});
+    return;
+  }
+  if(view!=='stage'||!st)return;
+  const c=pos();
+  $('#fill').style.transform='scaleX('+(st.dur?c/st.dur:0)+')';
+  $('#cur').textContent=fmt(c);
+}
+
+const cmd=async(p,m)=>{try{await api(p,m)}catch(e){}setTimeout(poll,500)};
+$('#next').onclick=()=>cmd('/me/player/next','POST');
+$('#prev').onclick=()=>cmd('/me/player/previous','POST');
+$('#play').onclick=()=>{
+  if(!st)return;
+  st.prog=pos();t0=Date.now();st.playing=!st.playing;render();
+  cmd(st.playing?'/me/player/play':'/me/player/pause','PUT');
+};
+$('#login').onclick=login;
+
+const fsBtn=$('#fs');
+if(!document.documentElement.requestFullscreen)fsBtn.hidden=true;
+fsBtn.onclick=()=>{
+  if(document.fullscreenElement)document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(()=>{});
+  lock();
+};
+
+let wl=null;
+async function lock(){try{wl=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lock();poll()}});
+
+// Ochrona AMOLED-a: co minutę przesuwamy obraz o kilka pikseli.
+const sh=[[0,0],[7,4],[-6,7],[5,-6],[-7,-4]];let si=0;
+setInterval(()=>{
+  si=(si+1)%sh.length;
+  const t='translate('+sh[si][0]+'px,'+sh[si][1]+'px)';
+  $('#stage').style.transform=t;$('#idle').style.transform=t;
+},60000);
+
+async function boot(){
+  const p=new URLSearchParams(location.search);
+  if(p.get('error')){history.replaceState(null,'',REDIRECT);return setup('Spotify odrzucił logowanie ('+p.get('error')+').')}
+  if(p.get('code')){
+    try{await token({grant_type:'authorization_code',code:p.get('code'),redirect_uri:REDIRECT,code_verifier:ls.get('verifier')||''})}
+    catch(e){history.replaceState(null,'',REDIRECT);return setup('Nie udało się dokończyć logowania. Spróbuj jeszcze raz.')}
+    history.replaceState(null,'',REDIRECT);
+  }
+  if(!ls.get('refresh'))return setup();
+  show('idle');tick();lock();poll();
+  setInterval(poll,4000);setInterval(tick,500);
+}
+boot();
+})();
+</script>
+</body>
+</html>
