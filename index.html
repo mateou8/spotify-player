@@ -36,13 +36,17 @@ svg{width:100%;height:100%;fill:currentColor}
 #date{margin-top:2vmin;font-size:clamp(1rem,4vmin,1.6rem);color:var(--dim)}
 #hint{margin-top:5vmin;font-size:.9rem;color:#5d5b57}
 
-#fs{position:fixed;top:max(8px,env(safe-area-inset-top));right:8px;width:40px;height:40px;padding:10px;color:var(--dim);opacity:.5}
+#fs,#qbtn{position:fixed;top:max(8px,env(safe-area-inset-top));width:52px;height:52px;padding:13px;color:var(--dim);opacity:.6;z-index:1}
+#qbtn{right:8px;z-index:6}
+#fs{right:66px}
+#qbtn .i-x,#qbtn.on .i-list{display:none}
+#qbtn.on .i-x{display:block}
+#qbtn.on{opacity:1;color:var(--fg)}
 
 #qpanel{position:fixed;top:0;right:0;bottom:0;z-index:5;width:min(100vw,26rem);background:#000;border-left:1px solid #1c1c1c;display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 16px 0;transform:translateX(100%);visibility:hidden;transition:transform .25s,visibility 0s .25s}
 #qpanel.open{transform:none;visibility:visible;transition:transform .25s}
-#qhead{display:flex;align-items:center;justify-content:space-between}
+#qhead{display:flex;align-items:center;min-height:52px;padding-right:60px}
 #qhead h2{font-size:1.1rem;font-weight:700}
-#qclose{width:40px;height:40px;padding:10px;color:var(--dim)}
 #qlist{flex:1;overflow:auto;margin-top:8px;padding-bottom:max(16px,env(safe-area-inset-bottom));color:var(--dim)}
 .row{display:flex;align-items:center;gap:12px;width:100%;padding:6px 0;text-align:left}
 .row img{width:44px;height:44px;object-fit:cover;background:#111;flex:none}
@@ -105,11 +109,11 @@ input{width:100%;margin-top:.5rem;padding:.7rem;background:#141414;border:1px so
 </section>
 
 <button id="fs" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button id="qbtn" hidden aria-label="Pokaż kolejkę" aria-expanded="false"><svg class="i-list" viewBox="0 0 24 24"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z"/></svg><svg class="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
 
 <aside id="qpanel" aria-label="Kolejka">
   <div id="qhead">
     <h2>Kolejka</h2>
-    <button id="qclose" aria-label="Zamknij kolejkę"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
   </div>
   <div id="qlist"></div>
 </aside>
@@ -133,7 +137,7 @@ const who=it=>it.artists?it.artists.map(a=>a.name).join(', '):(it.show?it.show.n
 const small=im=>im&&im.length?im[im.length-1].url:'';
 const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},3500)};
 
-function show(v){view=v;for(const id of['setup','stage','idle'])$('#'+id).hidden=id!==v;if(v!=='stage')closeQ()}
+function show(v){view=v;for(const id of['setup','stage','idle'])$('#'+id).hidden=id!==v;$('#qbtn').hidden=v!=='stage';if(v!=='stage')closeQ()}
 function setup(msg){show('setup');$('#msg').textContent=msg||'';$('#ru').textContent=REDIRECT;$('#cid').value=ls.get('cid')||''}
 
 async function login(){
@@ -216,8 +220,9 @@ function drawQ(){
   if(!items.length)list.textContent='Kolejka jest pusta.';
 }
 
-function openQ(){if(view!=='stage')return;drawQ();$('#qpanel').classList.add('open');loadQueue()}
-function closeQ(){$('#qpanel').classList.remove('open')}
+const qui=on=>{const b=$('#qbtn');b.classList.toggle('on',on);b.setAttribute('aria-expanded',on);b.setAttribute('aria-label',on?'Zamknij kolejkę':'Pokaż kolejkę')};
+function openQ(){if(view!=='stage')return;drawQ();$('#qpanel').classList.add('open');qui(true);loadQueue()}
+function closeQ(){$('#qpanel').classList.remove('open');qui(false)}
 
 // Spotify nie pozwala wskoczyć w dowolne miejsce kolejki, więc przeskakujemy o tyle utworów, ile trzeba.
 async function jump(n){
@@ -294,7 +299,7 @@ $('#play').onclick=()=>{
 };
 $('#login').onclick=login;
 $('#upnext').onclick=openQ;
-$('#qclose').onclick=closeQ;
+$('#qbtn').onclick=()=>$('#qpanel').classList.contains('open')?closeQ():openQ();
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeQ()});
 
 // Przesunięcie palcem w lewo otwiera kolejkę, w prawo ją zamyka.
