@@ -36,9 +36,12 @@ svg{width:100%;height:100%;fill:currentColor}
 #date{margin-top:2vmin;font-size:clamp(1rem,4vmin,1.6rem);color:var(--dim)}
 #hint{margin-top:5vmin;font-size:.9rem;color:#5d5b57}
 
-#fs,#qbtn{position:fixed;top:max(8px,env(safe-area-inset-top));width:52px;height:52px;padding:13px;color:var(--dim);opacity:.6;z-index:1}
+#fs,#qbtn,#bbtn{position:fixed;top:max(8px,env(safe-area-inset-top));width:52px;height:52px;padding:13px;color:var(--dim);opacity:.6;z-index:1}
 #qbtn{right:8px;z-index:6}
 #fs{top:auto;right:8px;bottom:max(8px,env(safe-area-inset-bottom))}
+#bbtn{top:auto;right:66px;bottom:max(8px,env(safe-area-inset-bottom))}
+#bbtn svg{display:none}
+#bbtn[data-m=max] .i-sun,#bbtn[data-m=mid] .i-half,#bbtn[data-m=auto] .i-moon{display:block}
 #qbtn .i-x,#qbtn.on .i-list{display:none}
 #qbtn.on .i-x{display:block}
 #qbtn.on{opacity:1;color:var(--fg)}
@@ -65,14 +68,14 @@ code{display:block;margin-top:.5rem;padding:.6rem;background:#141414;color:var(-
 input{width:100%;margin-top:.5rem;padding:.7rem;background:#141414;border:1px solid #333;color:var(--fg);font:inherit}
 #login{margin-top:1.5rem;padding:.8rem 1.4rem;background:var(--accent);color:#000;font-weight:700}
 
-#ctrl,#qbtn,#fs{transition:opacity .6s}
-body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs{opacity:0;pointer-events:none}
+#ctrl,#qbtn,#fs,#bbtn{transition:opacity .6s}
+body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs,body.quiet #bbtn{opacity:0;pointer-events:none}
 #veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:20;transition:opacity .8s}
 @media (orientation:portrait){
   #stage{grid-template-columns:1fr;align-content:center;gap:5vmin}
   #art{width:100%;height:auto}
 }
-@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel,#ctrl,#qbtn,#fs,#veil{transition:none}}
+@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel,#ctrl,#qbtn,#fs,#bbtn,#veil{transition:none}}
 </style>
 </head>
 <body>
@@ -112,6 +115,7 @@ body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs{opacity:0;pointer-events:none}
 </section>
 
 <button id="fs" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button id="bbtn" hidden data-m="auto" aria-label="Zmień jasność"><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="2"/></svg><svg class="i-half" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z"/></svg><svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
 <button id="qbtn" hidden aria-label="Pokaż kolejkę" aria-expanded="false"><svg class="i-list" viewBox="0 0 24 24"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z"/></svg><svg class="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
 
 <aside id="qpanel" aria-label="Kolejka">
@@ -128,14 +132,14 @@ body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs{opacity:0;pointer-events:none}
 const API='https://api.spotify.com/v1',ACC='https://accounts.spotify.com';
 const SCOPE='user-read-playback-state user-modify-playback-state';
 // Ustawienia: po ilu ms bez dotyku chowają się przyciski i ekran jest przygaszany; godziny trybu nocnego i siła przyciemnienia (1 = bez zmian).
-const QUIET_AFTER=6000,DIM_AFTER=120000,DIM_LVL=1,QUEUE_SHOW=20;
-const NIGHT_FROM=22,NIGHT_TO=7,NIGHT_LVL=1;
+const QUIET_AFTER=6000,DIM_AFTER=120000,DIM_LVL=.55,QUEUE_SHOW=20;
+const NIGHT_FROM=22,NIGHT_TO=7,NIGHT_LVL=.55,MID_LVL=.7;
 const REDIRECT=location.origin+location.pathname;
 const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>';
 const PAUSE='<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 const $=s=>document.querySelector(s);
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
-let st=null,t0=0,hold=0,lastKey='',view='',queue=[],lastTouch=Date.now(),jumping=false,qsig='';
+let st=null,t0=0,hold=0,lastKey='',view='',queue=[],lastTouch=Date.now(),jumping=false,qsig='',bright=['auto','max','mid'].includes(ls.get('bright'))?ls.get('bright'):'auto';
 
 const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const pos=()=>st?Math.min(st.dur,st.prog+(st.playing?Date.now()-t0:0)):0;
@@ -144,7 +148,7 @@ const who=it=>it.artists?it.artists.map(a=>a.name).join(', '):(it.show?it.show.n
 const small=im=>im&&im.length?im[im.length-1].url:'';
 const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},3500)};
 
-function show(v){view=v;for(const id of['setup','stage','idle'])$('#'+id).hidden=id!==v;$('#qbtn').hidden=v!=='stage';if(v!=='stage')closeQ()}
+function show(v){view=v;for(const id of['setup','stage','idle'])$('#'+id).hidden=id!==v;$('#qbtn').hidden=v!=='stage';$('#bbtn').hidden=v==='setup';if(v!=='stage')closeQ()}
 function setup(msg){show('setup');$('#msg').textContent=msg||'';$('#ru').textContent=REDIRECT;$('#cid').value=ls.get('cid')||''}
 
 async function login(){
@@ -338,10 +342,10 @@ function render(){
 
 function ui(){
   const idle=Date.now()-lastTouch,open=$('#qpanel').classList.contains('open');
-  document.body.classList.toggle('quiet',idle>QUIET_AFTER&&!open&&view==='stage');
+  document.body.classList.toggle('quiet',idle>QUIET_AFTER&&!open&&view!=='setup');
   const h=new Date().getHours();
   const night=NIGHT_FROM>NIGHT_TO?(h>=NIGHT_FROM||h<NIGHT_TO):(h>=NIGHT_FROM&&h<NIGHT_TO);
-  const lvl=(night?NIGHT_LVL:1)*(idle>DIM_AFTER?DIM_LVL:1);
+  const lvl=bright==='max'?1:bright==='mid'?MID_LVL:(night?NIGHT_LVL:1)*(idle>DIM_AFTER?DIM_LVL:1);
   $('#veil').style.opacity=String(1-lvl);
 }
 const wake=()=>{lastTouch=Date.now();ui()};
@@ -383,6 +387,11 @@ document.addEventListener('touchend',e=>{
   if(Math.abs(dx)<60||Math.abs(dx)<1.5*Math.abs(dy))return;
   if(dx<0)openQ();else closeQ();
 },{passive:true});
+
+const BTXT={auto:'Jasność: automatyczna (nocą przyciemniona)',max:'Jasność: maksymalna (tryb dzienny)',mid:'Jasność: średnia'};
+function setBright(m){bright=m;ls.set('bright',m);const b=$('#bbtn');b.dataset.m=m;b.setAttribute('aria-label',BTXT[m]);ui()}
+$('#bbtn').onclick=()=>{const o=['auto','max','mid'],m=o[(o.indexOf(bright)+1)%3];setBright(m);toast(BTXT[m])};
+setBright(bright);
 
 const fsBtn=$('#fs');
 if(!document.documentElement.requestFullscreen)fsBtn.hidden=true;
