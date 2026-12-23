@@ -22,11 +22,11 @@ svg{width:100%;height:100%;fill:currentColor}
 #title{font-size:clamp(1.6rem,8vmin,3.6rem);font-weight:800;font-variation-settings:"wdth" 78;line-height:1.02;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;transition:opacity .4s}
 #artist{margin-top:1.2vmin;font-size:clamp(1rem,4vmin,1.6rem);font-weight:400;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar{margin-top:5vmin;height:4px;background:#232323;overflow:hidden}
-#fill{display:block;height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0)}
+#fill{display:block;height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0);transition:transform .5s linear,background-color .8s}
 #times{display:flex;justify-content:space-between;margin-top:1.2vmin;font-size:.8rem;color:var(--dim);font-variant-numeric:tabular-nums}
 #ctrl{margin-top:3vmin;display:flex;align-items:center;gap:4vmin}
 #ctrl button{width:48px;height:48px;padding:12px;border-radius:50%;color:var(--fg)}
-#ctrl #play{width:60px;height:60px;padding:16px;background:var(--accent);color:#000}
+#ctrl #play{width:60px;height:60px;padding:16px;background:var(--accent);color:#000;transition:background-color .8s}
 #upnext{display:block;width:calc(100% - 56px);margin-top:3vmin;font-size:.95rem;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #upnext::before{content:"Następny";margin-right:.7em;color:#6b6964}
 #stage.paused #art,#stage.paused #title{opacity:.5}
@@ -75,7 +75,7 @@ body.quiet #ctrl,body.quiet #qbtn,body.quiet #fs,body.quiet #bbtn{opacity:0;poin
   #stage{grid-template-columns:1fr;align-content:center;gap:5vmin}
   #art{width:100%;height:auto}
 }
-@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel,#ctrl,#qbtn,#fs,#bbtn,#veil{transition:none}}
+@media (prefers-reduced-motion:reduce){#stage,#idle,#art,#title,#qpanel,#ctrl,#qbtn,#fs,#bbtn,#veil,#fill,#ctrl #play{transition:none}}
 </style>
 </head>
 <body>
@@ -141,6 +141,8 @@ const $=s=>document.querySelector(s);
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 let st=null,t0=0,hold=0,lastKey='',view='',queue=[],lastTouch=Date.now(),jumping=false,qsig='',bright=['auto','max','mid'].includes(ls.get('bright'))?ls.get('bright'):'auto';
 
+const reduceMotion=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let dir=1,swapGen=0;
 const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const pos=()=>st?Math.min(st.dur,st.prog+(st.playing?Date.now()-t0:0)):0;
 const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -205,7 +207,7 @@ async function poll(){
 function showNext(){
   const n=$('#upnext');
   n.hidden=!queue.length;
-  if(queue.length){const t=queue[0].name+' – '+who(queue[0]);if(n.textContent!==t)n.textContent=t}
+  if(queue.length){const t=queue[0].name+' – '+who(queue[0]);if(n.textContent!==t){n.textContent=t;if(!reduceMotion&&n.animate)n.animate([{opacity:0},{opacity:1}],{duration:400,delay:250,fill:'backwards'})}}
 }
 
 async function loadQueue(){
@@ -318,19 +320,33 @@ function tint(url){
   im.src=url;
 }
 
+// Animacja zmiany utworu: stara okładka i tekst wyjeżdżają, nowe wjeżdżają z lekkim opóźnieniem.
+async function swapTrack(apply,img){
+  const gen=++swapGen,x=24*dir;dir=1;
+  const els=[$('#art'),$('#title'),$('#artist')];
+  const load=img?new Promise(r=>{const p=new Image();p.onload=p.onerror=r;p.src=img;setTimeout(r,1500)}):Promise.resolve();
+  if(reduceMotion||!els[0].animate){await load;if(gen===swapGen)apply();return}
+  const outs=els.map(e=>e.animate([{transform:'none'},{opacity:0,transform:'translateX('+(-x)+'px)'}],{duration:180,easing:'ease-in',fill:'forwards'}));
+  await Promise.race([Promise.all([load,...outs.map(a=>a.finished.catch(()=>{}))]),sleep(700)]);
+  if(gen!==swapGen){outs.forEach(a=>a.cancel());return}
+  apply();
+  outs.forEach(a=>a.cancel());
+  els.forEach((e,i)=>e.animate([{opacity:0,transform:'translateX('+x+'px)'},{transform:'none'}],{duration:360,delay:i*70,easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'}));
+}
+
 function render(){
   if(!st){show('idle');return tick()}
   if(view!=='stage')show('stage');
   if(st.id!==lastKey){
-    lastKey=st.id;
-    $('#title').textContent=st.title;
-    $('#artist').textContent=st.artist;
-    const id=st.id,img=st.img;
-    if(img){const pre=new Image();pre.onload=()=>{if(lastKey===id)$('#art').src=img};pre.src=img}
-    else $('#art').removeAttribute('src');
-    $('#dur').textContent=fmt(st.dur);
-    document.title=st.title+' – '+st.artist;
+    const id=st.id,img=st.img,title=st.title,artist=st.artist,dur=st.dur,first=!lastKey;
+    lastKey=id;
+    const apply=()=>{
+      $('#title').textContent=title;$('#artist').textContent=artist;$('#dur').textContent=fmt(dur);
+      if(img)$('#art').src=img;else $('#art').removeAttribute('src');
+    };
+    document.title=title+' – '+artist;
     tint(img);
+    if(first)apply();else swapTrack(apply,img);
     if(queue.length&&queue[0].id===id)queue.shift();
     showNext();
     loadQueue();
@@ -368,7 +384,7 @@ function tick(){
 
 const cmd=async(p,m)=>{try{await api(p,m)}catch(e){}setTimeout(poll,500)};
 $('#next').onclick=()=>cmd('/me/player/next','POST');
-$('#prev').onclick=()=>cmd('/me/player/previous','POST');
+$('#prev').onclick=()=>{dir=-1;setTimeout(()=>{dir=1},3000);cmd('/me/player/previous','POST')};
 $('#play').onclick=()=>{
   if(!st)return;
   st.prog=pos();t0=Date.now();st.playing=!st.playing;render();
